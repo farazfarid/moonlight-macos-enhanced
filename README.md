@@ -50,6 +50,14 @@ Choose the **Moonlight for macOS** scheme and run it. If Xcode reports missing `
 
 For a personal build, select your Apple Development Team in Xcode if you want development signing. It is not required for local network discovery or for a host to authorize a stream.
 
+### Install locally
+
+```bash
+scripts/install_local.sh
+```
+
+Builds a Release version, signs it ad-hoc without the Hardened Runtime (otherwise macOS refuses the embedded SDL2/OpenSSL frameworks and the app crashes at launch), quits a running Farside, replaces `/Applications/Farside.app` and starts it. If the new version does not stay open, the previous one is restored. Pass `--no-launch` to skip starting the app.
+
 ## Project direction
 
 This fork is maintained by Faraz Farid. The next priorities are:
