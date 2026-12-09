@@ -745,7 +745,16 @@ class SettingsClass: NSObject {
         dataResolutionWidth = explicitWidth
         dataResolutionHeight = explicitHeight
       }
-      let dataFps = settings.fps == .zero ? Int(settings.customFps ?? 60.0) : settings.fps
+      let dataFps: Int
+      if settings.fps == .zero {
+        if let customFps = settings.customFps, customFps > 0 {
+          dataFps = Int(customFps)
+        } else {
+          dataFps = SettingsModel.fallbackFps
+        }
+      } else {
+        dataFps = settings.fps
+      }
       let dataBitrate = settings.bitrate
       let dataCodec = settings.codec != 0
 

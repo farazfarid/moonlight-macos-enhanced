@@ -678,6 +678,23 @@ extension SettingsModel {
   static let defaultFps = 60
   static let defaultCustomFps: CGFloat? = nil
 
+  /// Frame rate used when a profile selects "Custom" FPS but has no custom value stored.
+  /// Uses the main display's refresh rate (rounded, clamped to 30...240) instead of a fixed 60.
+  static var fallbackFps: Int {
+    guard let screen = NSScreen.main ?? NSScreen.screens.first else { return defaultFps }
+    var refresh: Double = 0
+    if let screenNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+      let mode = CGDisplayCopyDisplayMode(CGDirectDisplayID(screenNumber.uint32Value))
+    {
+      refresh = mode.refreshRate
+    }
+    if refresh <= 0 {
+      refresh = Double(screen.maximumFramesPerSecond)
+    }
+    guard refresh.isFinite, refresh > 0 else { return defaultFps }
+    return min(max(Int(refresh.rounded()), 30), 240)
+  }
+
   static let defaultRemoteResolutionEnabled = false
   static let defaultRemoteResolution = CGSizeMake(1920, 1080)
   static let defaultRemoteCustomResWidth: CGFloat? = nil
@@ -1306,7 +1323,7 @@ extension SettingsModel {
       if let customFps, customFps > 0 {
         return Int(customFps)
       }
-      return Self.defaultFps
+      return Self.fallbackFps
     }
     return selectedFps
   }

@@ -382,6 +382,9 @@ struct InputView: View {
       Divider()
 
       ControllerTestCard(monitor: controllerTester)
+        .onDisappear {
+          if controllerTester.isTesting { controllerTester.stopTest() }
+        }
 
       Divider()
 
@@ -463,16 +466,21 @@ private final class ControllerTestMonitor: ObservableObject {
 
   private var connectObserver: NSObjectProtocol?
   private var disconnectObserver: NSObjectProtocol?
+  /// Handlers that were installed before the test started (for example by a
+  /// running stream). They are put back when the test stops so that a test
+  /// never breaks controller forwarding of an active session.
+  private var savedHandlers: [ObjectIdentifier: (controller: GCController, handler: GCExtendedGamepadValueChangedHandler?)] = [:]
+
   init() {
     connectObserver = NotificationCenter.default.addObserver(
       forName: .GCControllerDidConnect, object: nil, queue: .main
     ) { [weak self] _ in
-      self?.refresh()
+      Task { @MainActor in self?.refresh() }
     }
     disconnectObserver = NotificationCenter.default.addObserver(
       forName: .GCControllerDidDisconnect, object: nil, queue: .main
     ) { [weak self] _ in
-      self?.refresh()
+      Task { @MainActor in self?.refresh() }
     }
     refresh()
   }
@@ -485,15 +493,16 @@ private final class ControllerTestMonitor: ObservableObject {
   func refresh() {
     let controllers = GCController.controllers()
     devices = controllers.compactMap { controller in
-      guard controller.extendedGamepad != nil || controller.gamepad != nil else { return nil }
+      guard controller.extendedGamepad != nil else { return nil }
       return Device(
         id: ObjectIdentifier(controller),
         name: controller.vendorName ?? "Game Controller",
-        layout: controller.extendedGamepad != nil ? "Extended gamepad" : "Standard gamepad"
+        layout: "Extended gamepad"
       )
     }
 
     if devices.isEmpty {
+      if isTesting { restoreHandlers() }
       lastInput = "No compatible controller detected"
       isTesting = false
     }
@@ -511,21 +520,28 @@ private final class ControllerTestMonitor: ObservableObject {
     // valueChangedHandler. This is intentionally an explicit test mode: a
     // streaming session installs its own handler when it starts.
     for controller in GCController.controllers() {
-      if let gamepad = controller.extendedGamepad {
-        gamepad.valueChangedHandler = { [weak self] gamepad, element in
-          self?.recordInput(name: Self.extendedElementName(element, in: gamepad))
-        }
-      } else if let gamepad = controller.gamepad {
-        gamepad.valueChangedHandler = { [weak self] gamepad, element in
-          self?.recordInput(name: Self.standardElementName(element, in: gamepad))
-        }
+      guard let gamepad = controller.extendedGamepad else { continue }
+      let key = ObjectIdentifier(controller)
+      if savedHandlers[key] == nil {
+        savedHandlers[key] = (controller, gamepad.valueChangedHandler)
+      }
+      gamepad.valueChangedHandler = { [weak self] gamepad, element in
+        self?.recordInput(name: Self.extendedElementName(element, in: gamepad))
       }
     }
   }
 
   func stopTest() {
+    restoreHandlers()
     isTesting = false
-    lastInput = "Test stopped — start a stream to restore forwarding"
+    lastInput = "Test stopped"
+  }
+
+  private func restoreHandlers() {
+    for (_, saved) in savedHandlers {
+      saved.controller.extendedGamepad?.valueChangedHandler = saved.handler
+    }
+    savedHandlers.removeAll()
   }
 
   private func recordInput(name: String) {
@@ -551,17 +567,6 @@ private final class ControllerTestMonitor: ObservableObject {
     if element === gamepad.buttonMenu { return "Menu / Options" }
     if element === gamepad.buttonOptions { return "Options / Share" }
     if element === gamepad.buttonHome { return "PS / Home" }
-    return "Controller input"
-  }
-
-  private static func standardElementName(_ element: GCControllerElement, in gamepad: GCGamepad) -> String {
-    if element === gamepad.buttonA { return "A / Cross" }
-    if element === gamepad.buttonB { return "B / Circle" }
-    if element === gamepad.buttonX { return "X / Square" }
-    if element === gamepad.buttonY { return "Y / Triangle" }
-    if element === gamepad.dpad { return "D-pad" }
-    if element === gamepad.leftShoulder { return "L1" }
-    if element === gamepad.rightShoulder { return "R1" }
     return "Controller input"
   }
 }
